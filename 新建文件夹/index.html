@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>A4King - 复古未来排版终端 v15.0</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root {
+            /* 配色 */
+            --body-bg: #e6e9f0;
+            --plastic-surface: #f2f4f8;
+            
+            /* Fix 1: 拟物光影重做 - 去掉白色高光，使用更真实的柔和阴影 */
+            --plastic-shadow-dark: rgba(0, 0, 0, 0.12);
+            --plastic-shadow-light: rgba(255, 255, 255, 0.9); /* 仅用于顶部微妙边界光 */
+            --panel-border: rgba(255, 255, 255, 0.6);
+
+            --text-main: #1a1a1a;
+            --text-sub: #555555;
+            
+            --accent-red: #ff3b30;
+            --accent-blue: #3742fa;
+            
+            /* Fix 1: 马卡龙色系 (保持上版) */
+            --macaron-red: #ffb7b2;
+            --macaron-orange: #ffdac1;
+            --macaron-yellow: #e2f0cb;
+            --macaron-green: #b5ead7;
+            --macaron-blue: #c7ceea;
+            --macaron-purple: #e0bbe4;
+
+            --a4-ratio: calc(210 / 297);
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0; padding: 0; height: 100vh;
+            display: flex; flex-direction: column;
+            overflow: hidden;
+            color: var(--text-main);
+            user-select: none;
+            background-color: var(--body-bg);
+        }
+
+        /* --- Fix 1: 拟物化样式重构 (无白色光晕) --- */
+        .neu-panel {
+            background: var(--plastic-surface);
+            border-radius: 24px;
+            /* 更深、更柔和的单一方向投影，模拟真实顶光 */
+            box-shadow: 
+                0 10px 25px var(--plastic-shadow-dark),
+                inset 0 1px 2px var(--plastic-shadow-light); /* 微妙的顶部边界光 */
+            border: 1px solid var(--panel-border);
+        }
+
+        .neu-btn {
+            border: none; outline: none;
+            background: var(--plastic-surface);
+            color: var(--text-main);
+            font-weight: 700; font-size: 13px;
+            padding: 10px 16px; border-radius: 12px;
+            cursor: pointer;
+            /* 按钮投影 */
+            box-shadow: 
+                0 4px 8px var(--plastic-shadow-dark),
+                inset 0 1px 1px var(--plastic-shadow-light);
+            border: 1px solid var(--panel-border);
+            transition: all 0.15s ease;
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+        }
+        .neu-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 12px var(--plastic-shadow-dark); color: var(--accent-blue); }
+        .neu-btn:active, .neu-btn.active {
+            transform: translateY(1px);
+            background: #e8ecf1;
+            box-shadow: inset 0 2px 4px var(--plastic-shadow-dark);
+            color: var(--accent-red);
+            border-color: transparent;
+        }
+        .neu-btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; color: #999; }
+
+        /* 开关 Switch */
+        .switch-row {
+            display: flex; align-items: center; justify-content: space-between;
+            background: var(--plastic-surface);
+            padding: 10px 14px; border-radius: 12px;
+            box-shadow: 0 4px 8px var(--plastic-shadow-dark), inset 0 1px 1px var(--plastic-shadow-light);
+            border: 1px solid var(--panel-border);
+            cursor: pointer; transition: 0.2s;
+        }
+        .switch-row:active { transform: scale(0.98); box-shadow: inset 0 2px 4px var(--plastic-shadow-dark); }
+        .switch-label { font-size: 12px; font-weight: bold; color: var(--text-main); display: flex; align-items: center; gap: 6px; }
+        
+        .toggle-capsule {
+            width: 44px; height: 24px; border-radius: 12px;
+            background: #cbd5e0;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.2);
+            position: relative; transition: 0.3s;
+        }
+        .toggle-circle {
+            width: 18px; height: 18px; border-radius: 50%;
+            background: white;
+            position: absolute; top: 3px; left: 3px;
+            box-shadow: 1px 1px 3px rgba(0,0,0,0.2);
+            transition: 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55);
+        }
+        .switch-active .toggle-capsule { background: var(--accent-red); }
+        .switch-active .toggle-circle { left: 23px; }
+
+        /* --- 布局 --- */
+        .top-bar { height: 70px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; z-index: 100; flex-shrink: 0; }
+        .brand { font-size: 24px; font-weight: 900; color: var(--text-main); display: flex; align-items: center; gap: 10px; width: 220px; letter-spacing: -1px; }
+        .brand-dot { width: 14px; height: 14px; background: var(--accent-red); border-radius: 50%; box-shadow: 0 0 10px rgba(255, 71, 87, 0.5); }
+        
+        .workbench { flex: 1; display: flex; padding: 10px 30px 30px 30px; gap: 30px; align-items: flex-start; overflow: hidden; }
+
+        /* 左侧边栏 */
+        .left-sidebar { 
+            width: 260px; height: 100%; 
+            display: flex; flex-direction: column; gap: 20px; 
+            min-height: 0; 
+            /* Fix 1: 增加 padding 防止柔和阴影截断 */
+            padding: 20px; margin: -20px; 
+        }
+        
+        .basket-container { 
+            flex: 1; display: flex; flex-direction: column; padding: 20px; min-height: 0; 
+            /* 拟物面板样式已统一更新 */
+            z-index: 10;
+        }
+        .basket-header { font-weight: 800; color: var(--text-sub); margin-bottom: 15px; display: flex; justify-content: space-between; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; flex-shrink: 0; }
+        
+        .basket-list { 
+            flex: 1; overflow-y: auto; overflow-x: hidden;
+            padding: 15px; border-radius: 12px;
+            background: #e8ecf1; /* 稍微深一点的内凹槽背景 */
+            box-shadow: inset 0 2px 6px var(--plastic-shadow-dark);
+            display: flex; flex-direction: column; gap: 35px; border: 1px solid transparent;
+        }
+        
+        .stacked-photo {
+            background: white; padding: 6px 6px 25px 6px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.15); border-radius: 4px;
+            margin-bottom: -40px; transform-origin: center; 
+            transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: grab; position: relative; border: 1px solid #fff;
+        }
+        .stacked-photo:hover { transform: translateY(-25px) scale(1.05) rotate(0deg) !important; margin-bottom: 10px; z-index: 100; box-shadow: 0 20px 40px rgba(0,0,0,0.25); }
+        .stacked-photo img { width: 100%; height: 100px; object-fit: cover; background: #eee; display: block; border-radius: 2px; pointer-events: none;}
+        .photo-name { position: absolute; bottom: 4px; left: 6px; right: 6px; font-size: 10px; color: #555; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+        
+        .add-btn-wrap { margin-top: 15px; flex-shrink: 0; }
+        .add-btn-label {
+            width: 100%; padding: 12px; border-radius: 16px;
+            background: var(--plastic-surface); color: var(--text-main); font-weight: 800; font-size: 14px;
+            display: flex; justify-content: center; align-items: center; gap: 8px; cursor: pointer;
+            box-shadow: 0 4px 8px var(--plastic-shadow-dark), inset 0 1px 1px var(--plastic-shadow-light);
+            border: 1px solid var(--panel-border);
+            transition: 0.2s; box-sizing: border-box;
+        }
+        .add-btn-label:hover { transform: translateY(-1px); color: var(--accent-blue); box-shadow: 0 6px 12px var(--plastic-shadow-dark); }
+        .add-btn-label:active { box-shadow: inset 0 2px 4px var(--plastic-shadow-dark); transform: translateY(1px); background: #e8ecf1; }
+
+        /* 垃圾篓 */
+        .trash-can { 
+            height: 110px; flex-shrink: 0;
+            background: linear-gradient(180deg, #dce2e8, #c5cfd9);
+            border-radius: 16px 16px 24px 24px; 
+            border: 1px solid rgba(255,255,255,0.5); border-top: none;
+            box-shadow: 0 10px 20px var(--plastic-shadow-dark);
+            display: flex; flex-direction: column; align-items: center; justify-content: center; 
+            color: #7f8fa6; font-weight: bold; position: relative; transition: 0.3s;
+            z-index: 5;
+        }
+        .trash-lid {
+            position: absolute; top: -8px; width: 92%; height: 16px; 
+            background: linear-gradient(180deg, #e6eaf0, #dce2e8);
+            border-radius: 8px; border: 1px solid rgba(255,255,255,0.6);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1); 
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275), top 0.3s; 
+            transform-origin: top; z-index: 20;
+        }
+        .trash-can.drag-over { background: #ffebee; color: var(--accent-red); }
+        .trash-can.drag-over .trash-lid { transform: rotateX(-120deg) translateY(-25px); top: -20px; background: #ffebee; }
+
+
+        /* 中间舞台 */
+        .center-stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 30px; height: 100%; position: relative; overflow-y: auto; overflow-x: hidden; padding-top: 20px;}
+        
+        .a4-wrapper-outer { padding: 20px; position: relative; z-index: 10; margin-top: 10px; }
+        .sticky-note {
+            position: absolute; top: 20px; left: -140px; width: 130px; height: 100px;
+            background: #fff3cd; box-shadow: 5px 5px 15px rgba(0,0,0,0.15);
+            padding: 25px 15px 10px 15px; box-sizing: border-box;
+            transform: rotate(-2deg); z-index: 5;
+            font-family: 'Comic Sans MS', cursive, sans-serif; color: #555;
+            border-bottom-right-radius: 30px 10px;
+        }
+        .sticky-tape {
+            position: absolute; top: -12px; left: 30px; width: 60px; height: 24px;
+            background: rgba(255,255,255,0.3); border: 1px solid rgba(255,255,255,0.2);
+            transform: rotate(-1deg); backdrop-filter: blur(2px); box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .note-input { width: 100%; border: none; background: transparent; font-size: 14px; font-weight: bold; outline: none; resize: none; color: #444; height: 100%; line-height: 1.4;}
+
+        .a4-container {
+            position: relative;
+            box-shadow: 0 30px 60px rgba(0,0,0,0.2), 0 10px 20px rgba(0,0,0,0.05); /* 更深的真实投影 */
+            transition: transform 0.3s; background: white; 
+        }
+        .a4-container.drag-over { transform: scale(1.02); }
+        .a4-container.printing { transform: translateY(200px) scale(0.9); opacity: 0; transition: all 0.8s ease-in-out; }
+        #a4-canvas { 
+            width: 70vh; height: calc(70vh / var(--a4-ratio)); 
+            max-width: 600px; max-height: calc(600px / var(--a4-ratio)); 
+            background: white; position: relative; overflow: hidden; 
+            transition: background 0.3s; 
+        }
+
+        /* 打印终端 */
+        .printer-terminal {
+            width: 100%; max-width: 580px; padding: 25px 35px;
+            display: flex; align-items: center; justify-content: space-between;
+            position: relative; margin-top: -30px; z-index: 5;
+            /* 拟物面板样式已统一更新 */
+        }
+        .printer-slot { position: absolute; top: -12px; left: 40px; right: 40px; height: 12px; background: #2f3542; border-radius: 4px; box-shadow: inset 0 -2px 5px rgba(0,0,0,0.5); }
+        .pixel-screen { background: #222; color: #2ed573; font-family: 'Courier New', monospace; padding: 10px 15px; border-radius: 8px; box-shadow: inset 0 2px 5px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.2); font-size: 12px; text-align: center; width: 80px; text-shadow: 0 0 3px #2ed573; }
+        
+        .toggle-switch { width: 70px; height: 32px; border-radius: 16px; background: var(--plastic-surface); box-shadow: inset 0 2px 4px rgba(0,0,0,0.2); position: relative; cursor: pointer; display: flex; align-items: center; padding: 2px; border: 1px solid var(--panel-border); }
+        .toggle-knob { width: 28px; height: 28px; border-radius: 50%; background: #f1f2f6; box-shadow: 0 2px 4px rgba(0,0,0,0.2); position: absolute; left: 2px; transition: 0.3s cubic-bezier(0.68, -0.55, 0.27, 1.55); display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 900; color: #555; border:1px solid white; }
+        .toggle-knob::before { content: 'PDF'; }
+        .toggle-switch.active .toggle-knob { left: 40px; color: var(--accent-red); }
+        .toggle-switch.active .toggle-knob::before { content: 'PNG'; }
+        
+        .big-red-btn { width: 64px; height: 64px; border-radius: 50%; background: linear-gradient(145deg, #ff5e6c, #ff4757); border: 3px solid #f2f4f8; box-shadow: 0 10px 20px rgba(255, 71, 87, 0.4), inset 0 2px 2px rgba(255,255,255,0.4); color: white; font-weight: 900; font-size: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.1s; }
+        .big-red-btn:active { transform: scale(0.95); background: #e04050; box-shadow: inset 0 4px 8px rgba(0,0,0,0.3); }
+        .print-output-slot { position: absolute; bottom: -20px; left: 50%; transform: translateX(-50%); width: 80%; height: 10px; background: #2f3542; border-radius: 0 0 10px 10px; z-index: 1; }
+        .printed-paper { position: absolute; top: -10px; left: 5%; width: 90%; height: 0; background: white; box-shadow: 0 5px 15px rgba(0,0,0,0.2); transition: height 1.5s ease-out, top 1.5s ease-out; z-index: 0; }
+        .printed-paper.eject { height: 200px; top: 10px; }
+
+        /* Fix 3: 三原色亮黄回收按钮 */
+        .yellow-3d-btn {
+            width: 44px; height: 44px; border-radius: 12px; border: none;
+            /* 更亮的三原色黄渐变 */
+            background: linear-gradient(145deg, #ffff00, #ffcc00);
+            box-shadow: 
+                0 4px 0 #e6b800, 
+                0 10px 15px rgba(0,0,0,0.2);
+            color: #333; font-size: 22px; font-weight: 900;
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; transition: 0.1s;
+        }
+        .yellow-3d-btn:active { transform: translateY(4px); box-shadow: 0 0 0 #e6b800, inset 0 2px 4px rgba(0,0,0,0.2); }
+        .yellow-3d-btn:hover { filter: brightness(1.05); }
+
+        /* 右侧工具栏 */
+        .right-sidebar { 
+            width: 280px; height: 100%; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; 
+            /* Fix 1: 增加 padding 防止柔和阴影截断 */
+            padding: 20px; margin: -20px;
+        }
+        .tool-section { padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .section-title { font-size: 11px; font-weight: 800; color: var(--text-sub); text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center; gap: 5px;}
+        .section-title::before { content:''; width: 4px; height: 4px; background: var(--accent-orange); border-radius: 50%; }
+
+        /* 横向选择组 (拟物化重构) */
+        .option-group { display: flex; gap: 10px; padding: 6px; background: #e8ecf1; width: 100%; border-radius: 14px; box-shadow: inset 0 2px 6px var(--plastic-shadow-dark); }
+        .option-item { flex: 1; text-align: center; padding: 8px 4px; border-radius: 8px; font-size: 12px; font-weight: 700; color: var(--text-sub); cursor: pointer; border: 1px solid transparent; transition: all 0.2s; }
+        .option-item:hover { color: var(--text-main); }
+        .option-item.active { color: var(--accent-blue); background: var(--plastic-surface); box-shadow: 0 4px 8px var(--plastic-shadow-dark), inset 0 1px 1px var(--plastic-shadow-light); border-color: var(--panel-border); }
+
+        .color-selector { display: flex; gap: 8px; flex-wrap: wrap; }
+        /* 拟物化颜色点 */
+        .color-dot { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; box-shadow: 0 4px 8px var(--plastic-shadow-dark), inset 0 1px 1px rgba(255,255,255,0.8); border: 2px solid var(--plastic-surface); transition: transform 0.2s; position: relative; }
+        .color-dot:hover { transform: scale(1.1); }
+        .color-dot.active { transform: scale(1.1); border-color: var(--text-main); }
+        
+        .pattern-selector { display: flex; gap: 8px; flex-wrap: wrap; }
+        /* 拟物化纹理方块 */
+        .pattern-box { width: 36px; height: 36px; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 8px var(--plastic-shadow-dark), inset 0 1px 1px rgba(255,255,255,0.8); border: 2px solid var(--plastic-surface); transition: transform 0.2s; background-color: #f0f0f0; }
+        .pattern-box:hover { transform: scale(1.05); }
+        .pattern-box.active { border-color: var(--accent-red); transform: scale(1.05); }
+
+        /* 画布内元素 */
+        .canvas-img-wrap { 
+            position: absolute; cursor: grab; display: flex; justify-content: center; align-items: center; box-sizing: border-box; 
+            transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .canvas-img-wrap:active { cursor: grabbing; z-index: 100 !important; }
+        .canvas-img-wrap.dragging-over { filter: brightness(0.9); transform: scale(1.05); }
+        
+        .img-inner-box { 
+            width: 100%; height: 100%; display: block; position: relative; box-sizing: border-box; 
+            box-shadow: 2px 4px 10px rgba(0,0,0,0.15); 
+            overflow: hidden; 
+            background: white; /* 移除自适应背景，确保底纹可见 */
+        }
+        .img-inner-box img { width: 100%; height: 100%; display: block; object-fit: cover; pointer-events: none; }
+        
+        .rotate-center-btn { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.5); width: 50px; height: 50px; border-radius: 50%; background: rgba(255, 71, 87, 0.9); border: 3px solid white; box-shadow: 0 5px 15px rgba(0,0,0,0.2); display: flex; align-items: center; justify-content: center; color: white; font-size: 24px; font-weight: 900; cursor: pointer; opacity: 0; transition: all 0.3s; pointer-events: auto; z-index: 200; }
+        .canvas-img-wrap:hover .rotate-center-btn { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        .rotate-center-btn:hover { background: #ff2e43; transform: translate(-50%, -50%) scale(1.15); }
+
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 8px; background: #e8ecf1; border-radius: 4px; box-shadow: inset 0 2px 4px var(--plastic-shadow-dark); }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 20px; width: 20px; border-radius: 50%; background: #f1f2f6; margin-top: -6px; box-shadow: 0 2px 4px var(--plastic-shadow-dark); cursor: grab; border: 1px solid white; }
+
+        .user-profile { display: flex; align-items: center; gap: 12px; }
+        .avatar-svg { width: 36px; height: 36px; border-radius: 50%; background: white; border: 2px solid white; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .retro-clock { background: var(--plastic-surface); padding: 8px 16px; border-radius: 12px; font-family: 'Courier New', monospace; font-weight: bold; color: var(--text-main); box-shadow: inset 0 2px 4px var(--plastic-shadow-dark); border: 1px solid var(--panel-border); }
+
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); backdrop-filter: blur(8px); z-index: 9999; display: none; align-items: center; justify-content: center; opacity: 0; transition: 0.3s; }
+        .modal-overlay.show { opacity: 1; }
+        .modal-box { background: var(--plastic-surface); padding: 30px; border-radius: 30px; box-shadow: 0 30px 60px rgba(0,0,0,0.3); text-align: center; width: 300px; transform: scale(0.9); transition: 0.3s; border: 1px solid var(--panel-border); }
+        .modal-overlay.show .modal-box { transform: scale(1); }
+        .modal-btn { flex: 1; padding: 12px; border-radius: 12px; border:none; font-weight:bold; cursor:pointer; }
+        .modal-btn.confirm { background: var(--accent-red); color: white; box-shadow: 0 4px 8px rgba(255, 59, 48, 0.3); }
+
+        /* 覆盖层 */
+        .overlay-layer { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+        .margin-stripes { 
+            position: absolute; inset: 0; border: 0 solid transparent; 
+            background-image: repeating-linear-gradient(45deg, rgba(0,0,0,0.15) 0, rgba(0,0,0,0.15) 2px, transparent 2px, transparent 8px); 
+            -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0); -webkit-mask-composite: xor; mask-composite: exclude; display: none; 
+        }
+        .cut-line { position: absolute; background: none; border: 0 dashed #777; border-width: 0; }
+        .cut-v { width: 2px; top:0; bottom:0; border-left-width: 2px; border-style: dashed; border-spacing: 10px; }
+        .cut-h { height: 2px; left:0; right:0; border-top-width: 2px; border-style: dashed; }
+    </style>
+</head>
+<body>
+
+    <div class="modal-overlay" id="sys-modal">
+        <div class="modal-box">
+            <h3 style="margin:0 0 10px 0; color:var(--text-main);">System Alert</h3>
+            <p id="modal-msg" style="color:var(--text-sub); margin-bottom:20px; line-height:1.4;">Message</p>
+            <div style="display:flex; gap:10px;">
+                <button class="modal-btn" onclick="closeModal()">Cancel</button>
+                <button class="modal-btn confirm" id="modal-confirm-btn">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="top-bar">
+        <div class="brand">
+            <div class="brand-dot"></div> A4King <span style="font-weight:300; font-size:12px; margin-left:8px; color:var(--text-sub);">v15.0</span>
+        </div>
+        <div class="user-profile">
+            <div class="avatar-svg" id="user-avatar"></div>
+            <div style="display:flex; flex-direction:column; line-height:1.2;">
+                <div style="font-weight:800; font-size:13px;">Designer</div>
+                <div style="font-size:10px; color:var(--text-sub);">PRINTS: <span style="color:var(--accent-red);" id="print-stat-val">0</span></div>
+            </div>
+        </div>
+        <div class="retro-clock" id="clock">00:00:00</div>
+    </div>
+
+    <div class="workbench">
+        
+        <div class="left-sidebar">
+            <div class="neu-panel basket-container">
+                <div class="basket-header">
+                    <span>Assets</span> <span id="basket-count" style="color:var(--accent-red)">0</span>
+                </div>
+                <div class="basket-list" id="basket-list" ondragover="allowDrop(event)" ondrop="handleDrop(event, 'basket')"></div>
+                
+                <div class="add-btn-wrap">
+                    <label class="add-btn-label" for="fileInput">
+                        <span style="font-size:18px;">+</span> Add Photos
+                    </label>
+                    <input type="file" id="fileInput" multiple accept="image/*" style="display:none">
+                </div>
+            </div>
+
+            <div class="trash-can" id="trash-can" ondragover="allowDrop(event)" ondrop="handleDrop(event, 'trash')">
+                <div class="trash-lid"></div>
+                <div style="font-size:24px; margin-bottom:5px;">🗑️</div>
+            </div>
+        </div>
+
+        <div class="center-stage">
+            <div class="a4-wrapper-outer">
+                <div class="sticky-note">
+                    <div class="sticky-tape"></div>
+                    <div style="font-size:10px; margin-bottom:4px;">NAME:</div>
+                    <textarea class="note-input" id="filename-input">My_A4_Project</textarea>
+                </div>
+
+                <div class="a4-container" id="a4-wrapper" ondragover="allowDrop(event)" ondrop="handleDrop(event, 'canvas')">
+                    <div id="a4-canvas">
+                        <div class="overlay-layer">
+                            <div class="margin-stripes" id="margin-stripes"></div>
+                            <div id="cut-lines"></div>
+                        </div>
+                        <div id="content-layer"></div>
+                        <div id="empty-canvas-tip" style="position:absolute; inset:0; display:flex; justify-content:center; align-items:center; color:#ccc; border:2px dashed #d1d9e6; pointer-events:none; font-weight:bold; letter-spacing:1px; color:#aab2c0;">DROP ZONE</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="printer-terminal">
+                <div class="printer-slot"></div>
+                
+                <div style="display:flex; flex-direction:column; align-items:center; gap:6px;">
+                    <button class="yellow-3d-btn" onclick="ejectAllToBasket()" title="Recycle All">♻</button>
+                    <span style="font-size:9px; font-weight:bold; color:var(--text-sub);">RECYCLE</span>
+                </div>
+
+                <div class="pixel-screen">
+                    <div style="opacity:0.6; margin-bottom:2px;">STATUS</div>
+                    <div style="font-weight:bold; font-size:14px;" id="pixel-count">IMG:00</div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
+                    <span style="font-size:9px; font-weight:bold; color:var(--text-sub);">FORMAT</span>
+                    <div class="toggle-switch" id="format-toggle" onclick="toggleFormat()">
+                        <div class="toggle-knob"></div>
+                    </div>
+                </div>
+
+                <button class="big-red-btn" id="print-btn" onclick="startPrintSequence()">PRINT</button>
+                <div class="print-output-slot"><div class="printed-paper" id="printed-paper"></div></div>
+            </div>
+        </div>
+
+        <div class="right-sidebar">
+            
+            <div class="neu-panel tool-section">
+                <div class="section-title">Actions</div>
+                <div style="display:flex; gap:10px;">
+                    <button class="neu-btn" id="undoBtn" onclick="undo()" disabled style="flex:1;">↩ Undo</button>
+                    <button class="neu-btn" id="redoBtn" onclick="redo()" disabled style="flex:1;">↪ Redo</button>
+                </div>
+            </div>
+
+            <div class="neu-panel tool-section">
+                <div class="section-title">Layout Mode</div>
+                <div class="option-group">
+                    <div class="option-item active" id="mode-max" onclick="setMode('max')">🚀 Max</div>
+                    <div class="option-item" id="mode-grid" onclick="setMode('grid')">📅 Grid</div>
+                </div>
+            </div>
+
+            <div class="neu-panel tool-section">
+                <div class="section-title">Frame Settings</div>
+                <div style="font-size:11px; font-weight:bold; margin-bottom:5px; color:var(--text-sub);">Thickness</div>
+                <div class="option-group">
+                    <div class="option-item active" onclick="setBorderSize(0, this)">None</div>
+                    <div class="option-item" onclick="setBorderSize(2, this)">Thin</div>
+                    <div class="option-item" onclick="setBorderSize(5, this)">Med</div>
+                    <div class="option-item" onclick="setBorderSize(8, this)">Bold</div>
+                </div>
+                
+                <div style="font-size:11px; font-weight:bold; margin:10px 0 5px 0; color:var(--text-sub);">Frame Color</div>
+                <div class="color-selector">
+                    <div class="color-dot active" style="background:white; border:1px solid #ddd;" onclick="setStrokeColor('white', this)" title="White"></div>
+                    <div class="color-dot" style="background:var(--macaron-red)" onclick="setStrokeColor('var(--macaron-red)', this)"></div>
+                    <div class="color-dot" style="background:var(--macaron-orange)" onclick="setStrokeColor('var(--macaron-orange)', this)"></div>
+                    <div class="color-dot" style="background:var(--macaron-yellow)" onclick="setStrokeColor('var(--macaron-yellow)', this)"></div>
+                    <div class="color-dot" style="background:var(--macaron-green)" onclick="setStrokeColor('var(--macaron-green)', this)"></div>
+                    <div class="color-dot" style="background:var(--macaron-blue)" onclick="setStrokeColor('var(--macaron-blue)', this)"></div>
+                    <div class="color-dot" style="background:var(--macaron-purple)" onclick="setStrokeColor('var(--macaron-purple)', this)"></div>
+                </div>
+            </div>
+
+            <div class="neu-panel tool-section">
+                <div class="section-title">Paper Settings</div>
+                
+                <div style="font-size:11px; font-weight:bold; margin-bottom:5px; color:var(--text-sub);">Color</div>
+                <div class="color-selector">
+                    <div class="color-dot active" style="background:#ffffff" onclick="setPaperColor('#ffffff', this)" title="Pure White"></div>
+                    <div class="color-dot" style="background:#fdf5e6" onclick="setPaperColor('#fdf5e6', this)" title="Ivory"></div>
+                    <div class="color-dot" style="background:#f0f0f0" onclick="setPaperColor('#f0f0f0', this)" title="Light Gray"></div>
+                    <div class="color-dot" style="background:#e8f4f8" onclick="setPaperColor('#e8f4f8', this)" title="Engineering Blue"></div>
+                </div>
+
+                <div style="font-size:11px; font-weight:bold; margin:10px 0 5px 0; color:var(--text-sub);">Texture</div>
+                <div class="pattern-selector">
+                    <div class="pattern-box active" style="background:white" onclick="setPaperPattern('none', this)" title="None"></div>
+                    <div class="pattern-box" style="background-image:linear-gradient(#00000020 1px, transparent 1px); background-size:100% 15px;" onclick="setPaperPattern('lines', this)" title="Lines"></div>
+                    <div class="pattern-box" style="background-image:linear-gradient(#00000020 1px, transparent 1px), linear-gradient(90deg, #00000020 1px, transparent 1px); background-size:15px 15px;" onclick="setPaperPattern('grid', this)" title="Grid"></div>
+                    <div class="pattern-box" style="background-image:radial-gradient(#00000030 1px, transparent 1px); background-size:15px 15px; background-position:-1px -1px;" onclick="setPaperPattern('dots', this)" title="Dots"></div>
+                </div>
+
+                <div style="font-size:11px; font-weight:bold; margin:15px 0 5px 0; color:var(--text-sub);">Margin</div>
+                <div class="option-group">
+                    <div class="option-item" onclick="setMargin(0, this)">0</div>
+                    <div class="option-item active" onclick="setMargin(10, this)">10</div>
+                    <div class="option-item" onclick="setMargin(20, this)">20</div>
+                </div>
+                
+                <div style="margin-top:10px;">
+                    <div style="font-size:11px; font-weight:bold; margin-bottom:5px; color:var(--text-sub);">Gap Spacing</div>
+                    <input type="range" id="gapRange" min="0" max="20" value="2" oninput="render()">
+                </div>
+            </div>
+
+            <div style="display: flex; flex-direction:column; gap:10px;">
+                <div class="switch-row" id="cut-switch" onclick="toggleCutLines()">
+                    <div class="switch-label">✂️ Cut Lines</div>
+                    <div class="toggle-capsule"><div class="toggle-circle"></div></div>
+                </div>
+                <div class="switch-row active switch-active" id="guide-switch" onclick="toggleMarginGuide()">
+                    <div class="switch-label">📏 Margin Guides</div>
+                    <div class="toggle-capsule"><div class="toggle-circle"></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 状态 ---
+        let allImages = [];
+        let currentMode = 'max';
+        let showMarginGuide = true;
+        let showCutLines = false;
+        let exportFormat = 'pdf';
+        let isPrinting = false;
+        let borderSize = 0; 
+        let strokeColor = 'white'; 
+        let marginSize = 10;
+        let historyStack = [];
+        let historyPointer = -1;
+        let paperColor = '#ffffff';
+        let paperPattern = 'none';
+        let printCount = 0;
+
+        const canvasEl = document.getElementById('a4-canvas');
+        const contentLayer = document.getElementById('content-layer');
+        const marginStripes = document.getElementById('margin-stripes');
+        const cutLinesLayer = document.getElementById('cut-lines');
+        const basketList = document.getElementById('basket-list');
+        const modal = document.getElementById('sys-modal');
+        
+        setInterval(() => document.getElementById('clock').innerText = new Date().toLocaleTimeString('en-GB'), 1000);
+        generateAvatar();
+        render();
+
+        function generateAvatar() {
+            const colors = ['#ff4757', '#ffa502', '#3742fa']; 
+            const animals = [
+                `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="{c}"/><path d="M30 40a5 5 0 0 1 10 0M60 40a5 5 0 0 1 10 0M45 60q5 10 10 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M20 30q-10-20 10-10M80 30q10-20-10-10" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>`,
+                `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="{c}"/><path d="M25 50l15-5l-5-10zM75 50l-15-5l5-10z" fill="#fff"/><circle cx="35" cy="55" r="5" fill="#fff"/><circle cx="65" cy="55" r="5" fill="#fff"/><path d="M45 70q5 5 10 0" stroke="#fff" stroke-width="3" fill="none"/></svg>`,
+                `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="{c}"/><path d="M25 30q5-15 15-5M75 30q-5-15-15-5" stroke="#fff" stroke-width="5" fill="none"/><circle cx="35" cy="50" r="5" fill="#fff"/><circle cx="65" cy="50" r="5" fill="#fff"/><ellipse cx="50" cy="70" rx="10" ry="5" fill="#fff"/></svg>`
+            ];
+            const color = colors[Math.floor(Math.random()*colors.length)];
+            const svg = animals[Math.floor(Math.random()*animals.length)].replace('{c}', color);
+            document.getElementById('user-avatar').innerHTML = svg;
+        }
+
+        document.getElementById('fileInput').addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files);
+            if(!files.length) return;
+            for(let file of files) {
+                const src = await readFile(file);
+                const dims = await getImgSize(src);
+                allImages.push({ id: Math.random().toString(36).substr(2,9), name: file.name, src: src, w: dims.w, h: dims.h, status: 'basket' });
+            }
+            e.target.value = ''; saveState(); render();
+        });
+
+        async function render() {
+            // Render Basket
+            const basketItems = allImages.filter(i => i.status === 'basket');
+            basketList.innerHTML = basketItems.length ? '' : '<div style="text-align:center; color:#a4b0be; margin-top:40px; font-weight:bold;">EMPTY</div>';
+            basketItems.forEach(img => {
+                const div = document.createElement('div'); div.className = 'stacked-photo';
+                div.draggable = true;
+                div.ondragstart = (e) => { e.dataTransfer.setData('id', img.id); e.dataTransfer.setData('source', 'basket'); };
+                div.style.transform = `rotate(${(Math.random()*6-3).toFixed(1)}deg)`;
+                div.innerHTML = `<img src="${img.src}"><div class="photo-name" title="${img.name}">${img.name}</div>`;
+                basketList.appendChild(div);
+            });
+            document.getElementById('basket-count').innerText = basketItems.length;
+
+            // Render Canvas
+            const canvasItems = allImages.filter(i => i.status === 'canvas');
+            contentLayer.innerHTML = '';
+            document.getElementById('empty-canvas-tip').style.display = canvasItems.length ? 'none' : 'flex';
+            document.getElementById('pixel-count').innerText = `IMG:${canvasItems.length.toString().padStart(2,'0')}`;
+
+            if(canvasItems.length) {
+                const pxPerMM = canvasEl.clientWidth / 210;
+                const gapPX = parseInt(document.getElementById('gapRange').value);
+                const contentW = canvasEl.clientWidth - (marginSize * 2 * pxPerMM);
+                const contentH = canvasEl.clientHeight - (marginSize * 2 * pxPerMM);
+                const offsetX = marginSize * pxPerMM; const offsetY = marginSize * pxPerMM;
+                let positions = [];
+
+                if(currentMode === 'grid') {
+                    const cols = Math.ceil(Math.sqrt(canvasItems.length)); const rows = Math.ceil(canvasItems.length/cols);
+                    const cellW=(contentW-(cols-1)*gapPX)/cols; const cellH=(contentH-(rows-1)*gapPX)/rows;
+                    canvasItems.forEach((img,i) => {
+                        const r=Math.floor(i/cols), c=i%cols;
+                        positions.push({img, x:offsetX+c*(cellW+gapPX), y:offsetY+r*(cellH+gapPX), w:cellW, h:cellH, fit:'contain', col:c});
+                    });
+                    window.layoutData = {type:'grid', cols, rows, cellW, cellH, gap:gapPX, offsetX, offsetY};
+                } else {
+                    let best=null; for(let c=1; c<=Math.min(canvasItems.length,6); c++){
+                        const colW=(contentW-(c-1)*gapPX)/c; if(colW<10)continue;
+                        let hs=new Array(c).fill(0), temp=[];
+                        canvasItems.forEach(img=>{ const h=colW*(img.h/img.w), min=Math.min(...hs), idx=hs.indexOf(min); temp.push({img, colIdx:idx, y:min, w:colW, h}); hs[idx]+=h+gapPX; });
+                        const maxH=Math.max(...hs)-gapPX, scale=maxH>contentH?contentH/maxH:1;
+                        if(!best||scale>best.scale) best={pos:temp, scale, cols:c};
+                    }
+                    if(best){
+                        const realW=(contentW-(best.cols-1)*gapPX)*best.scale+(best.cols-1)*gapPX*best.scale;
+                        const offX=(contentW-realW)/2;
+                        let colsData = {};
+                        best.pos.forEach(p=>{
+                            const y = offsetY+p.y*best.scale; const h = p.h*best.scale;
+                            positions.push({img:p.img, x:offsetX+offX+p.colIdx*(p.w*best.scale+gapPX*best.scale), y, w:p.w*best.scale, h, fit:'cover', col:p.colIdx});
+                            if(!colsData[p.colIdx]) colsData[p.colIdx] = [];
+                            colsData[p.colIdx].push({y, h});
+                        });
+                        window.layoutData = {type:'max', cols:best.cols, scale:best.scale, gap:gapPX*best.scale, colW:(contentW-(best.cols-1)*gapPX)/best.cols*best.scale, startX:offsetX+offX, startY:offsetY, contentH, colsData};
+                    }
+                }
+
+                for (const pos of positions) {
+                    const el = document.createElement('div'); el.className = 'canvas-img-wrap';
+                    el.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
+                    el.style.width=pos.w+'px'; el.style.height=pos.h+'px';
+                    el.draggable = true; 
+                    el.ondragstart = (e) => { e.dataTransfer.setData('id', pos.img.id); e.dataTransfer.setData('source', 'canvas'); };
+                    el.ondragover = (e) => { e.preventDefault(); el.classList.add('dragging-over'); };
+                    el.ondragleave = (e) => { el.classList.remove('dragging-over'); };
+                    el.ondrop = (e) => { 
+                        e.preventDefault(); el.classList.remove('dragging-over'); 
+                        handleCanvasSort(e.dataTransfer.getData('id'), pos.img.id); 
+                    };
+
+                    let frameStyle = borderSize > 0 ? `border:${borderSize*2}px solid ${strokeColor};` : '';
+                    
+                    el.innerHTML = `
+                        <div class="img-inner-box" style="${frameStyle}">
+                            ${borderSize>0 ? '<div class="frame-cut-line"></div>' : ''}
+                            <img src="${pos.img.src}" style="object-fit:${pos.fit}">
+                        </div>
+                        <div class="rotate-center-btn" onclick="realRotate('${pos.img.id}')">↻</div>
+                    `;
+                    contentLayer.appendChild(el);
+                }
+            }
+            renderOverlays();
+        }
+
+        function handleCanvasSort(dragId, targetId) {
+            if(dragId === targetId) return;
+            const dragIndex = allImages.findIndex(i => i.id === dragId);
+            const targetIndex = allImages.findIndex(i => i.id === targetId);
+            if(dragIndex === -1 || targetIndex === -1) return;
+            const item = allImages.splice(dragIndex, 1)[0];
+            const newTargetIndex = allImages.findIndex(i => i.id === targetId);
+            allImages.splice(newTargetIndex, 0, item);
+            item.status = 'canvas'; 
+            saveState(); render();
+        }
+
+        function renderOverlays() {
+            const pxPerMM = canvasEl.clientWidth / 210;
+            const borderWidth = marginSize * pxPerMM;
+            marginStripes.style.display = (showMarginGuide && marginSize > 0) ? 'block' : 'none';
+            marginStripes.style.borderWidth = `${borderWidth}px`;
+
+            cutLinesLayer.innerHTML = '';
+            cutLinesLayer.style.display = showCutLines ? 'block' : 'none';
+            if(showCutLines && window.layoutData) {
+                const d = window.layoutData;
+                if(d.type === 'grid') {
+                    for(let i=1; i<d.cols; i++) createLine(d.offsetX+i*(d.cellW+d.gap)-d.gap/2, 0, 1, '100%', 'v');
+                    for(let i=1; i<d.rows; i++) createLine(0, d.offsetY+i*(d.cellH+d.gap)-d.gap/2, '100%', 1, 'h');
+                } else if(d.type === 'max') {
+                    for(let i=1; i<d.cols; i++) createLine(d.startX+i*(d.colW+d.gap)-d.gap/2, d.startY, 1, d.contentH, 'v');
+                    for(let c in d.colsData) {
+                        const items = d.colsData[c].sort((a,b)=>a.y-b.y);
+                        for(let i=0; i<items.length-1; i++) {
+                            const y = items[i].y + items[i].h + d.gap/2;
+                            createLine(d.startX+parseInt(c)*(d.colW+d.gap), y, d.colW, 1, 'h');
+                        }
+                    }
+                }
+            }
+        }
+        function createLine(x,y,w,h,type) {
+            const l=document.createElement('div'); l.className='cut-line '+(type==='v'?'cut-v':'cut-h');
+            l.style.left=x+'px'; l.style.top=y+'px'; l.style.width=w+(typeof w=='number'?'px':''); l.style.height=h+(typeof h=='number'?'px':'');
+            cutLinesLayer.appendChild(l);
+        }
+
+        function setMode(m) { currentMode = m; document.querySelectorAll('#mode-max, #mode-grid').forEach(el=>el.classList.remove('active')); document.getElementById(`mode-${m}`).classList.add('active'); render(); }
+        function setBorderSize(size, btn) { borderSize = size; btn.parentNode.querySelectorAll('.option-item').forEach(el=>el.classList.remove('active')); btn.classList.add('active'); render(); }
+        function setStrokeColor(color, btn) { strokeColor = color; btn.parentNode.querySelectorAll('.color-dot').forEach(el=>el.classList.remove('active')); btn.classList.add('active'); render(); }
+        function setMargin(size, btn) { marginSize = size; btn.parentNode.querySelectorAll('.option-item').forEach(el=>el.classList.remove('active')); btn.classList.add('active'); render(); }
+        function setPaperColor(color, btn) { paperColor = color; btn.parentNode.querySelectorAll('.color-dot').forEach(el=>el.classList.remove('active')); btn.classList.add('active'); updatePaper(); }
+        function setPaperPattern(pat, btn) { paperPattern = pat; btn.parentNode.querySelectorAll('.pattern-box').forEach(el=>el.classList.remove('active')); btn.classList.add('active'); updatePaper(); }
+        
+        // Fix 2: 更新后的底纹逻辑 (半透明深灰，底部图层)
+        function updatePaper() {
+            canvasEl.style.backgroundColor = paperColor; canvasEl.style.backgroundImage = 'none';
+            const darkPattern = '#00000025'; // 半透明深灰
+            if(paperPattern === 'lines') { canvasEl.style.backgroundImage = `linear-gradient(${darkPattern} 1px, transparent 1px)`; canvasEl.style.backgroundSize = '100% 15px'; }
+            if(paperPattern === 'grid') { canvasEl.style.backgroundImage = `linear-gradient(${darkPattern} 1px, transparent 1px), linear-gradient(90deg, ${darkPattern} 1px, transparent 1px)`; canvasEl.style.backgroundSize = '15px 15px'; }
+            if(paperPattern === 'dots') { canvasEl.style.backgroundImage = `radial-gradient(${darkPattern} 1px, transparent 1px)`; canvasEl.style.backgroundSize = '15px 15px'; canvasEl.style.backgroundPosition = '-1px -1px';}
+        }
+
+        function allowDrop(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+        function handleDrop(e, target) {
+            e.preventDefault(); document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));
+            const id = e.dataTransfer.getData('id');
+            const source = e.dataTransfer.getData('source');
+            if(source === 'canvas' && target === 'canvas') return;
+            if(target==='trash') { showModal('Delete', 'Permanently delete?', ()=>{allImages=allImages.filter(i=>i.id!==id); saveState(); render();}); }
+            else { const img=allImages.find(i=>i.id===id); if(img && img.status!==target) { img.status=target; saveState(); render(); } }
+        }
+        
+        function toggleFormat() { exportFormat=exportFormat==='pdf'?'png':'pdf'; document.getElementById('format-toggle').classList.toggle('active'); }
+        function toggleCutLines() { showCutLines=!showCutLines; document.getElementById('cut-switch').classList.toggle('switch-active'); renderOverlays(); }
+        function toggleMarginGuide() { showMarginGuide=!showMarginGuide; document.getElementById('guide-switch').classList.toggle('switch-active'); renderOverlays(); }
+        
+        function ejectAllToBasket() { 
+            if(allImages.some(i=>i.status==='canvas')) showModal('Recycle', 'Move all photos to assets?', ()=>{
+                allImages.forEach(i=>{if(i.status==='canvas')i.status='basket'}); 
+                if(showCutLines) toggleCutLines();
+                if(showMarginGuide) toggleMarginGuide();
+                saveState(); render();
+            }); 
+        }
+        
+        function showModal(title, msg, cb) { document.getElementById('modal-msg').innerText=msg; document.getElementById('modal-confirm-btn').onclick=()=>{cb(); closeModal();}; document.getElementById('sys-modal').classList.add('show'); document.getElementById('sys-modal').style.display='flex'; }
+        function closeModal() { document.getElementById('sys-modal').classList.remove('show'); setTimeout(()=>document.getElementById('sys-modal').style.display='none',300); }
+
+        function readFile(f) { return new Promise(r=>{const rd=new FileReader(); rd.onload=e=>r(e.target.result); rd.readAsDataURL(f);}); }
+        function getImgSize(s) { return new Promise(r=>{const i=new Image(); i.onload=()=>r({w:i.naturalWidth,h:i.naturalHeight}); i.src=s;}); }
+        async function realRotate(id) { const img=allImages.find(i=>i.id===id); const cvs=document.createElement('canvas'), ctx=cvs.getContext('2d'), i=new Image(); i.src=img.src; await new Promise(r=>i.onload=r); cvs.width=i.height; cvs.height=i.width; ctx.translate(cvs.width/2, cvs.height/2); ctx.rotate(90*Math.PI/180); ctx.drawImage(i,-i.width/2,-i.height/2); img.src=cvs.toDataURL(); [img.w, img.h]=[img.h, img.w]; saveState(); render(); }
+        
+        function saveState() { if(historyPointer<historyStack.length-1)historyStack=historyStack.slice(0,historyPointer+1); historyStack.push(JSON.stringify(allImages)); if(historyStack.length>5)historyStack.shift(); else historyPointer++; updateHistoryUI(); }
+        function undo() { if(historyPointer>0){ historyPointer--; allImages=JSON.parse(historyStack[historyPointer]); render(); updateHistoryUI(); }}
+        function redo() { if(historyPointer<historyStack.length-1){ historyPointer++; allImages=JSON.parse(historyStack[historyPointer]); render(); updateHistoryUI(); }}
+        function updateHistoryUI() { document.getElementById('undoBtn').disabled=historyPointer<=0; document.getElementById('redoBtn').disabled=historyPointer>=historyStack.length-1; }
+
+        async function startPrintSequence() {
+            if(isPrinting || !allImages.some(i=>i.status==='canvas')) return;
+            isPrinting=true; document.getElementById('a4-wrapper').classList.add('printing');
+            const oldM = marginStripes.style.display; marginStripes.style.display='none';
+            try {
+                await new Promise(r=>setTimeout(r,800));
+                const data = await html2canvas(canvasEl, {scale:3, useCORS:true});
+                const name = (document.getElementById('filename-input').value||'A4King')+'.'+exportFormat;
+                document.getElementById('printed-paper').classList.add('eject');
+                await new Promise(r=>setTimeout(r,1500));
+                printCount++; document.getElementById('print-stat-val').innerText=printCount;
+                if(exportFormat==='png') { const a=document.createElement('a'); a.download=name; a.href=data.toDataURL('image/png'); a.click(); }
+                else { const {jsPDF}=window.jspdf; const pdf=new jsPDF('p','mm','a4'); pdf.addImage(data.toDataURL('image/jpeg',0.95),'JPEG',0,0,210,297); pdf.save(name); }
+            } catch(e) { alert(e); }
+            finally { marginStripes.style.display=oldM; document.getElementById('a4-wrapper').classList.remove('printing'); setTimeout(()=>document.getElementById('printed-paper').classList.remove('eject'),500); isPrinting=false; }
+        }
+
+        saveState();
+    </script>
+</body>
+</html>
